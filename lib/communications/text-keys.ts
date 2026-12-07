@@ -66,6 +66,10 @@ export const COMMUNICATION_TEXT_KEYS = [
   // plateforme : tant qu'un commerçant ne le renseigne pas, le
   // checkout affiche exactement ce qu'il affiche aujourd'hui.
   "billing_profile_explanation",
+  "vacuum_packing_info_fr",
+  "vacuum_packing_info_en",
+  "vacuum_packing_info_ar",
+  "vacuum_packing_info_nl",
 ] as const;
 
 export type CommunicationTextKey = (typeof COMMUNICATION_TEXT_KEYS)[number];
@@ -257,6 +261,26 @@ export const COMMUNICATION_TEXT_SPEC: Record<
   // `publicProjection: true` : ce texte s'affiche dans le checkout
   // anonyme, il doit donc sortir par la projection publique.
   billing_profile_explanation: {
+    maxLength: COMMUNICATION_TEXT_MAX_LENGTH,
+    publicProjection: true,
+    defaultI18nKey: null,
+  },
+  vacuum_packing_info_fr: {
+    maxLength: COMMUNICATION_TEXT_MAX_LENGTH,
+    publicProjection: true,
+    defaultI18nKey: null,
+  },
+  vacuum_packing_info_en: {
+    maxLength: COMMUNICATION_TEXT_MAX_LENGTH,
+    publicProjection: true,
+    defaultI18nKey: null,
+  },
+  vacuum_packing_info_ar: {
+    maxLength: COMMUNICATION_TEXT_MAX_LENGTH,
+    publicProjection: true,
+    defaultI18nKey: null,
+  },
+  vacuum_packing_info_nl: {
     maxLength: COMMUNICATION_TEXT_MAX_LENGTH,
     publicProjection: true,
     defaultI18nKey: null,
