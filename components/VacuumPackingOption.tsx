@@ -69,7 +69,7 @@ export default function VacuumPackingOption({
         id={infoId}
         data-vacuum-packing-info=""
         hidden={!open}
-        className="mt-2 rounded-xl bg-crema p-3 text-sm text-stone-900"
+        className="mt-2 rounded-xl bg-crema p-3 text-sm text-ink-on-bg"
       >
         {t("vacuumPackingInfo")}
       </p>
