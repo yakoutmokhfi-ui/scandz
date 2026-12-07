@@ -213,6 +213,27 @@ test("[VP-UI-5] bouton « i » : fenêtre modale, texte exact, fermeture et focu
   selected.done();
 });
 
+test("[VP-UI-5A] aide marchande traduite sans fuite entre langues ni commerces", async () => {
+  const overrides = {
+    vacuum_packing_info_fr: "Conseil français.",
+    vacuum_packing_info_en: "English advice.",
+    vacuum_packing_info_ar: "نصيحة عربية.",
+    vacuum_packing_info_nl: "Nederlands advies.",
+  };
+  for (const [lang, text] of [["fr", overrides.vacuum_packing_info_fr], ["en", overrides.vacuum_packing_info_en], ["ar", overrides.vacuum_packing_info_ar], ["nl", overrides.vacuum_packing_info_nl]]) {
+    const shop = await render(props({ vacuumPackingAvailable: true, onChangeVacuumPacking: () => {}, communicationTexts: overrides }), lang);
+    assert.equal(shop.container.querySelector("[data-vacuum-packing-info]")?.textContent, text);
+    assert.equal(checkbox(shop.container)?.checked, false);
+    shop.done();
+  }
+  const otherMerchant = await render(props({ vacuumPackingAvailable: true, onChangeVacuumPacking: () => {}, communicationTexts: {} }), "fr");
+  assert.equal(otherMerchant.container.querySelector("[data-vacuum-packing-info]")?.textContent, FR_INFO);
+  otherMerchant.done();
+  const noEnglishOverride = await render(props({ vacuumPackingAvailable: true, onChangeVacuumPacking: () => {}, communicationTexts: { vacuum_packing_info_fr: overrides.vacuum_packing_info_fr } }), "en");
+  assert.equal(noEnglishOverride.container.querySelector("[data-vacuum-packing-info]")?.textContent, EN_INFO);
+  noEnglishOverride.done();
+});
+
 test("[VP-UI-6] anglais : libellé, bouton et explication traduits à l'identique du texte validé", async () => {
   const v = await render(props({ vacuumPackingAvailable: true, onChangeVacuumPacking: () => {} }), "en");
   const box = checkbox(v.container)!;

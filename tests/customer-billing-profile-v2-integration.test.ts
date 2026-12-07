@@ -96,8 +96,9 @@ test("[INT-MCC-2] le SQL de facturation RECONDUIT le catalogue de Theme et n'ajo
   const billingPublic = sqlCatalog(BILLING_SQL, "public_communication_text_keys");
   assert.deepEqual(billingPublic, [...themePublic, ...BILLING_KEYS]);
   // …et le miroir avec TypeScript tient.
-  assert.deepEqual(billing, [...COMMUNICATION_TEXT_KEYS]);
-  assert.deepEqual(billingPublic, [...PUBLIC_COMMUNICATION_TEXT_KEYS]);
+  // Ce fichier historique précède l'extension « mise sous vide ».
+  assert.deepEqual(billing, [...COMMUNICATION_TEXT_KEYS].slice(0, -4));
+  assert.deepEqual(billingPublic, [...PUBLIC_COMMUNICATION_TEXT_KEYS].slice(0, -4));
 });
 
 test("[INT-MCC-3] le ROLLBACK de facturation restaure le catalogue de Theme, pas l'état pré-Theme", () => {

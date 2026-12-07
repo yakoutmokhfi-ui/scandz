@@ -97,10 +97,12 @@ const MCC_V1_OWNED_KEYS = [
 const THEME_OWNED_KEYS = ["order_help_button_label", "order_help_title", "order_help_body"] as const;
 /** CUSTOMER BILLING PROFILE v2 — explication du bloc de facturation. */
 const BILLING_OWNED_KEYS = ["billing_profile_explanation"] as const;
+const VACUUM_OWNED_KEYS = ["vacuum_packing_info_fr", "vacuum_packing_info_en", "vacuum_packing_info_ar", "vacuum_packing_info_nl"] as const;
 const OWNED_KEYS: readonly { owner: string; keys: readonly string[] }[] = [
   { owner: "MERCHANT CUSTOMER COMMUNICATIONS v1", keys: MCC_V1_OWNED_KEYS },
   { owner: "THEME & CONTENT SETTINGS v1", keys: THEME_OWNED_KEYS },
   { owner: "CUSTOMER BILLING PROFILE v2", keys: BILLING_OWNED_KEYS },
+  { owner: "VACUUM PACKING HELP v1", keys: VACUUM_OWNED_KEYS },
 ];
 
 test("[CAT-1] le catalogue est FERMÉ, distinct, entièrement spécifié, et chaque emplacement a UN propriétaire", () => {

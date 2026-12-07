@@ -87,6 +87,7 @@ const EXTENSION_SQL_PATHS = [
   // base porte la définition : c'est la définition EFFECTIVE.
   "supabase/DRAFT-lot-theme-content-settings-v1.sql",
   "supabase/DRAFT-lot-customer-billing-profile-v2.sql",
+  "supabase/DRAFT-lot-vacuum-packing-help-multilingual-v1.sql",
 ] as const;
 
 const extensionSql = EXTENSION_SQL_PATHS.map((p) => ({

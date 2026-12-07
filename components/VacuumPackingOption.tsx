@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n-context";
+import { resolveCommunicationText } from "@/lib/communications/resolve";
+import type { CommunicationTextOverrides } from "@/lib/communications/text-keys";
 
 /**
  * OPTION « MISE SOUS VIDE » -- case facultative, décochée par défaut.
@@ -16,11 +18,20 @@ import { useI18n } from "@/lib/i18n-context";
 export default function VacuumPackingOption({
   checked,
   onChange,
+  communicationTexts,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
+  communicationTexts?: CommunicationTextOverrides | null;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const merchantInfoKey = lang === "fr" ? "vacuum_packing_info_fr"
+    : lang === "en" ? "vacuum_packing_info_en"
+    : lang === "ar" ? "vacuum_packing_info_ar"
+    : lang === "nl" ? "vacuum_packing_info_nl" : null;
+  const infoText = merchantInfoKey
+    ? resolveCommunicationText(merchantInfoKey, communicationTexts, t, t("vacuumPackingInfo")).text
+    : t("vacuumPackingInfo");
   const uid = useId();
   const checkId = `${uid}-check`;
   const infoId = `${uid}-info`;
@@ -88,7 +99,7 @@ export default function VacuumPackingOption({
         className="m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl border border-espresso/10 bg-crema p-5 text-ink-on-bg shadow-xl backdrop:bg-espresso/40"
       >
         <p id={infoTextId} data-vacuum-packing-info="" className="text-sm leading-relaxed">
-          {t("vacuumPackingInfo")}
+          {infoText}
         </p>
         <button
           type="button"

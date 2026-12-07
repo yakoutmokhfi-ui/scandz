@@ -792,7 +792,7 @@ export default function CartPanel({
               {/* OPTION « MISE SOUS VIDE » -- après la demande de facture, avant le
                   récapitulatif ; jamais en mode table (service sur place). */}
               {vacuumPackingAvailable && serviceMode !== "table" && onChangeVacuumPacking && (
-                <VacuumPackingOption checked={vacuumPacking} onChange={onChangeVacuumPacking} />
+                <VacuumPackingOption checked={vacuumPacking} onChange={onChangeVacuumPacking} communicationTexts={communicationTexts} />
               )}
 
               {orderNoteEnabled && (
