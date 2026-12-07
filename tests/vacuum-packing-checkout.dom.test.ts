@@ -163,41 +163,54 @@ test("[VP-UI-4] cocher / décocher remonte le choix", async () => {
   w.done();
 });
 
-test("[VP-UI-5] bouton « i » : vrai <button>, nom accessible, aria-expanded/aria-controls, texte exact, Échap", async () => {
+test("[VP-UI-5] bouton « i » : fenêtre modale, texte exact, fermeture et focus sans cocher la case", async () => {
   const v = await render(props({ vacuumPackingAvailable: true, onChangeVacuumPacking: () => {} }));
   const btn = infoButton(v.container)!;
   assert.equal(btn.tagName, "BUTTON");
   assert.equal(btn.getAttribute("type"), "button");
   assert.notEqual(btn.getAttribute("tabindex"), "-1", "atteignable au clavier");
   assert.ok((btn.getAttribute("aria-label") ?? "").length > 3, "nom accessible");
+  assert.equal(btn.getAttribute("aria-haspopup"), "dialog");
   assert.equal(btn.getAttribute("aria-expanded"), "false");
-  const info = window.document.getElementById(btn.getAttribute("aria-controls")!) as HTMLElement | null;
-  assert.ok(info, "aria-controls désigne l'explication");
+  const dialog = window.document.getElementById(btn.getAttribute("aria-controls")!) as HTMLDialogElement | null;
+  assert.equal(dialog?.tagName, "DIALOG", "aria-controls désigne la fenêtre");
+  assert.equal(dialog!.getAttribute("aria-label"), btn.getAttribute("aria-label"), "fenêtre nommée");
+  const info = dialog!.querySelector("[data-vacuum-packing-info]") as HTMLElement | null;
+  assert.ok(info, "texte d'aide présent dans la fenêtre");
   assert.equal(info!.textContent, FR_INFO);
-  assert.ok(info!.classList.contains("text-ink-on-bg"), "texte lisible sur le fond bg-crema du thème");
-  assert.equal(info!.hidden, true);
+  assert.ok(dialog!.classList.contains("bg-crema") && dialog!.classList.contains("text-ink-on-bg"), "texte et fond utilisent le même thème");
+  assert.equal(dialog!.open, false);
   assert.equal(checkbox(v.container)!.checked, false);
 
   click(btn); await flush();
   assert.equal(btn.getAttribute("aria-expanded"), "true");
-  assert.equal(info!.hidden, false);
+  assert.equal(dialog!.open, true);
   assert.equal(checkbox(v.container)!.getAttribute("aria-describedby"), info!.id, "lié à la case quand ouvert");
   assert.equal(checkbox(v.container)!.checked, false, "ouvrir l'aide ne coche pas la case");
 
-  click(btn); await flush();
+  const close = dialog!.querySelector("[data-vacuum-packing-info-close]") as HTMLButtonElement;
+  assert.equal(close.textContent, "Fermer");
+  click(close); await flush();
   assert.equal(btn.getAttribute("aria-expanded"), "false");
-  assert.equal(info!.hidden, true);
+  assert.equal(dialog!.open, false);
   assert.equal(checkbox(v.container)!.checked, false, "refermer l'aide ne coche pas la case");
+  assert.equal(window.document.activeElement, btn, "focus rendu au bouton d'ouverture");
 
   click(btn); await flush();
-
-  btn.focus();
-  btn.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  close.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await flush();
   assert.equal(btn.getAttribute("aria-expanded"), "false");
-  assert.equal(info!.hidden, true);
+  assert.equal(dialog!.open, false);
   assert.equal(window.document.activeElement === btn, true, "focus rendu au bouton");
+  assert.equal(checkbox(v.container)!.checked, false);
   v.done();
+
+  const selected = await render(props({ vacuumPackingAvailable: true, vacuumPacking: true, onChangeVacuumPacking: () => {} }));
+  click(infoButton(selected.container)!); await flush();
+  assert.equal(checkbox(selected.container)!.checked, true, "ouvrir l'aide conserve une case déjà cochée");
+  click(selected.container.querySelector("[data-vacuum-packing-info-close]")!); await flush();
+  assert.equal(checkbox(selected.container)!.checked, true, "fermer l'aide conserve une case déjà cochée");
+  selected.done();
 });
 
 test("[VP-UI-6] anglais : libellé, bouton et explication traduits à l'identique du texte validé", async () => {
@@ -206,6 +219,7 @@ test("[VP-UI-6] anglais : libellé, bouton et explication traduits à l'identiqu
   assert.equal(v.container.querySelector(`label[for="${box.id}"]`)!.textContent, EN_LABEL);
   assert.equal(v.container.querySelector("[data-vacuum-packing-info]")!.textContent, EN_INFO);
   assert.equal(infoButton(v.container)!.getAttribute("aria-label"), "More information about vacuum packing");
+  assert.equal(v.container.querySelector("[data-vacuum-packing-info-close]")!.textContent, "Close");
   v.done();
 });
 
