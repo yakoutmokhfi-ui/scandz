@@ -174,12 +174,22 @@ test("[VP-UI-5] bouton « i » : vrai <button>, nom accessible, aria-expanded/ar
   const info = window.document.getElementById(btn.getAttribute("aria-controls")!) as HTMLElement | null;
   assert.ok(info, "aria-controls désigne l'explication");
   assert.equal(info!.textContent, FR_INFO);
+  assert.ok(info!.classList.contains("text-ink-on-bg"), "texte lisible sur le fond bg-crema du thème");
   assert.equal(info!.hidden, true);
+  assert.equal(checkbox(v.container)!.checked, false);
 
   click(btn); await flush();
   assert.equal(btn.getAttribute("aria-expanded"), "true");
   assert.equal(info!.hidden, false);
   assert.equal(checkbox(v.container)!.getAttribute("aria-describedby"), info!.id, "lié à la case quand ouvert");
+  assert.equal(checkbox(v.container)!.checked, false, "ouvrir l'aide ne coche pas la case");
+
+  click(btn); await flush();
+  assert.equal(btn.getAttribute("aria-expanded"), "false");
+  assert.equal(info!.hidden, true);
+  assert.equal(checkbox(v.container)!.checked, false, "refermer l'aide ne coche pas la case");
+
+  click(btn); await flush();
 
   btn.focus();
   btn.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
