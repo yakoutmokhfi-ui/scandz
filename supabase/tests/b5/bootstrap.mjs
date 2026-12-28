@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 
 export const sqlRoot = new URL('../../', import.meta.url);
 export const readSql = name => readFileSync(new URL(name, sqlRoot), 'utf8').replace(/\r\n/g, '\n');
@@ -12,8 +13,9 @@ export const b1File = 'DRAFT-lot-delivery-pricing-v2-b1-order-snapshot-v1.sql';
 export const migrationFile = 'DRAFT-lot-delivery-pricing-v2-b5.sql';
 export const rollbackFile = 'DRAFT-lot-delivery-pricing-v2-b5-ROLLBACK.sql';
 
-export async function makeBaseline() {
-  const db = new PGlite({ extensions: { pgcrypto } });
+// `withBtreeGist` is additive (PROMO-A exclusion constraint); default behaviour is unchanged.
+export async function makeBaseline({ withBtreeGist = false } = {}) {
+  const db = new PGlite({ extensions: withBtreeGist ? { pgcrypto, btree_gist } : { pgcrypto } });
   try {
     const b1 = readSql('tests/delivery-pricing-v2-b1-order-snapshot-v1-check.sh');
     const bootstrap = b1.match(/build_common_bootstrap\(\) \{[\s\S]*?<<'SQL'\n([\s\S]*?)\nSQL\n\}/)[1];

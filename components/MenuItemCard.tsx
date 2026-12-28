@@ -10,6 +10,8 @@ import ProductInfoButton from "@/components/ProductInfoButton";
 import ProductPhotoPlaceholder from "@/components/ProductPhotoPlaceholder";
 import PhotoLightbox from "@/components/PhotoLightbox";
 import ProductTags from "@/components/ProductTags";
+import PromoPrice from "@/components/PromoPrice";
+import { displayUnitPrice, type PublicPromotion } from "@/lib/promotions";
 import { productPhotoThumbnailUrl } from "@/lib/product-photo-thumbnail";
 import { isSoldOut } from "@/lib/storefront-sold-out";
 import { useI18n } from "@/lib/i18n-context";
@@ -42,6 +44,7 @@ export default function MenuItemCard({
   onRemove,
   onChangeChoice,
   variant = "classic",
+  promo = null,
 }: {
   item: MenuItem;
   currency: string;
@@ -54,6 +57,8 @@ export default function MenuItemCard({
   onRemove: () => void;
   onChangeChoice?: (choice: MenuItem, delta: number) => void;
   variant?: "classic" | "editorial";
+  /** PROMO-A v1 -- promotion applicable au mode choisi (montants du serveur), sinon null. */
+  promo?: PublicPromotion | null;
 }) {
   const { t, lang, sourceLanguage } = useI18n();
   // Photo cassée (URL présente mais 404/erreur réseau, V67) : jamais
@@ -202,12 +207,12 @@ export default function MenuItemCard({
             {restrictionBadge}
             <div className="mt-auto flex items-baseline justify-between gap-2 pt-2">
               <span className="font-bold text-accent-dark-on-bg">
-                <Ltr>{formatPrice(item.price, currency)}</Ltr>
+                <PromoPrice price={item.price} currency={currency} promo={promo} />
               </span>
               {quantity > 0 && (
                 <span className="text-sm font-semibold text-ink-on-bg">
                   <Ltr>
-                    {quantity} × {formatPrice(item.price * quantity, currency)}
+                    {quantity} × {formatPrice(displayUnitPrice(item, promo) * quantity, currency)}
                   </Ltr>
                 </span>
               )}
@@ -271,7 +276,7 @@ export default function MenuItemCard({
         <div className="mt-auto pt-2">
           <div className="flex items-end justify-between gap-2">
             <span className="font-bold text-accent-dark-on-bg">
-              <Ltr>{formatPrice(item.price, currency)}</Ltr>
+              <PromoPrice price={item.price} currency={currency} promo={promo} />
             </span>
 
             {soldOut ? (

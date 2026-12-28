@@ -19,6 +19,7 @@ export default function OptionModal({
   choices,
   item,
   currency,
+  unitPrice,
   presets,
   initialQuantity = 1,
   onConfirm,
@@ -28,6 +29,8 @@ export default function OptionModal({
   choices: MenuItem[];
   item: MenuItem;
   currency: string;
+  /** PROMO-A v1 -- prix unitaire remisé calculé par le serveur ; absent = prix du catalogue. */
+  unitPrice?: number;
   presets?: number[];
   initialQuantity?: number;
   onConfirm: (distribution: { choice: MenuItem; quantity: number }[]) => void;
@@ -152,7 +155,7 @@ export default function OptionModal({
               </button>
             </div>
             <span className="font-bold text-accent-dark-on-bg">
-              <Ltr>{formatPrice(item.price * total, currency)}</Ltr>
+              <Ltr>{formatPrice((unitPrice ?? item.price) * total, currency)}</Ltr>
             </span>
           </div>
 
@@ -235,7 +238,7 @@ export default function OptionModal({
               ? `${t("addTotal", {
                   n: total,
                   name: tName(item, lang, sourceLanguage),
-                })} — ${formatPrice(item.price * total, currency)}`
+                })} — ${formatPrice((unitPrice ?? item.price) * total, currency)}`
               : remaining > 0
                 ? t("distributeRemaining", { n: remaining })
                 : t("removeExcess")}

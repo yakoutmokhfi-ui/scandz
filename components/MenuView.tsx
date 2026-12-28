@@ -134,6 +134,8 @@ import {
   ScheduleSelectionError,
   type CreatedOrder,
 } from "@/lib/services/orders";
+import { cartSubtotal, promotionFor, PromoPriceChangedError, type PublicPromotion } from "@/lib/promotions";
+import { getPublicPromotions } from "@/lib/services/promotions";
 import {
   addToCart,
   cartLines,
@@ -489,6 +491,18 @@ export default function MenuView({
   // disponible immédiatement) : la présélection a lieu dans l'effet
   // ci-dessous, une fois la liste réelle connue.
   const [serviceMode, setServiceMode] = useState<ServiceMode | null>(null);
+  /** PROMO-A v1 -- promotions publiques en cours (montants calculés par le serveur, affichage seul). */
+  const [promotions, setPromotions] = useState<PublicPromotion[]>([]);
+  const refetchPromotions = async () => setPromotions(await getPublicPromotions(restaurant.slug));
+  useEffect(() => {
+    let cancelled = false;
+    void getPublicPromotions(restaurant.slug).then((list) => {
+      if (!cancelled) setPromotions(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurant.slug]);
   /**
    * SCANYM — CUSTOMER ORDERING UX — FULFILLMENT CHOICE v1.1 (POST-
    * SELECTION AUTO-SCROLL / FOCUS).
@@ -1207,10 +1221,9 @@ export default function MenuView({
   const [vacuumPacking, setVacuumPacking] = useVacuumPackingChoice(vacuumPackingAvailable);
 
   const totalCount = lines.reduce((sum, l) => sum + l.quantity, 0);
-  const totalPrice = lines.reduce(
-    (sum, l) => sum + l.item.price * l.quantity,
-    0
-  );
+  // PROMO-A v1 (R8) : sous-total APRÈS promotions produit (montants du serveur) ; c'est lui que
+  // reçoit l'aperçu des frais de livraison, comme `create_order` le fait côté serveur.
+  const totalPrice = cartSubtotal(lines, promotions, serviceMode);
 
   /**
    * PRODUCT SERVICE MODES v1 (issue #11, décision CIO) -- un mode déjà
@@ -1328,6 +1341,7 @@ export default function MenuView({
         onAdd={() => handleAdd(item)}
         onRemove={() => handleRemove(item)}
         variant={menuVariant}
+        promo={promotionFor(promotions, item.id, serviceMode)}
         onChangeChoice={
           inline
             ? (choice, delta) =>
@@ -1755,7 +1769,8 @@ export default function MenuView({
         "fr",
       order.orderNumber,
       frozenNote,
-      sentScheduleByOrderRef.current.get(order.orderId) ?? null
+      sentScheduleByOrderRef.current.get(order.orderId) ?? null,
+      promotions
     );
 
     // Ouverture en onglet si possible ; si le navigateur la bloque,
@@ -1902,6 +1917,8 @@ export default function MenuView({
         // configuration du marchand, jamais une constante.
         deliveryCountryCode: deliveryCountry?.countryCode ?? null,
         schedule: frozenSchedule,
+        // PROMO-A v1 -- promotions AFFICHÉES (identifiants seulement, jamais un prix).
+        promotions,
         // OPTION « MISE SOUS VIDE » -- évalué sur le panier GELÉ de cette
         // tentative, transmis dans la création elle-même (atomique).
         vacuumPacking:
@@ -1966,6 +1983,13 @@ export default function MenuView({
         setScheduleChoice(EMPTY_SCOPED_SCHEDULE_SELECTION);
         setScheduleNotice(translate(lang, scheduleNoticeKey(err.kind)));
         void refetchSchedule();
+        return;
+      }
+      // PROMO-A v1 (R7) : le prix a changé depuis l'affichage -> aucune commande créée ;
+      // les promotions sont relues, le panier est conservé, le client doit RECONFIRMER.
+      if (err instanceof PromoPriceChangedError) {
+        void refetchPromotions();
+        setSubmitError(t("promoPriceChanged"));
         return;
       }
       // Le rejet serveur de note trop longue (V65) a un message dédié ;
@@ -2491,6 +2515,7 @@ export default function MenuView({
           choices={getChoices(restaurant, choiceGroup)}
           item={choiceItem}
           currency={restaurant.config.currency}
+          unitPrice={promotionFor(promotions, choiceItem.id, serviceMode)?.unit_price}
           presets={choiceGroup.quantityPresets}
           initialQuantity={choiceQuantity}
           onConfirm={handleChoiceConfirm}
@@ -2501,6 +2526,7 @@ export default function MenuView({
       {isCartOpen && (
         <CartPanel
           restaurant={restaurant}
+          promotions={promotions}
           vacuumPackingAvailable={vacuumPackingAvailable}
           vacuumPacking={vacuumPacking}
           onChangeVacuumPacking={setVacuumPacking}
