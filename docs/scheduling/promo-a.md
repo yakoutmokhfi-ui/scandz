@@ -100,10 +100,27 @@ npm test
 - Aucun test E2E navigateur réel ; aucune vérification sur un Supabase hébergé (interdite par le mandat).
 - Le rollback **refuse** de s'exécuter si une ligne de commande référence une promotion (le snapshot R6 serait perdu) ; il faut alors une décision CIO.
 
-## 7. Comparaison `npm test` — `main` vs branche
+## 7. RED → GREEN et comparaison `npm test`
 
-_(voir section ajoutée après exécution : identité de test par test, échecs persistants / nouveaux / disparus.)_
+**RED** : les 4 fichiers de tests PROMO-A copiés sur `main` (`bd385722`, sans la fonctionnalité) échouent tous (`# tests 4 / # pass 0 / # fail 4` : migration et modules absents).
+**GREEN** (branche, commit d'implémentation `12b66b509a16cd0fb71dbaf37f6a327d90178125`) : SQL 16/16, logique client 7/7, DOM client 8/8, DOM marchand 11/11.
+
+Suite complète `npm test`, mêmes variables d'environnement factices, comparée **par identité de test** (fichier > nom) :
+
+| | `main` bd385722 | branche 12b66b50 |
+|---|---|---|
+| tests | 7 054 | 7 096 |
+| ok | 6 942 | 6 984 |
+| en échec | 39 | 39 |
+
+- **Échecs persistants : 39** (les mêmes 39 identités des deux côtés ; non masqués, non modifiés — DOM CCLT, navigation, tests de non-modification de périmètre, etc.).
+- **Nouveaux échecs : 0. Tests disparus : 0. Tests réparés : 0.**
+- **Nouveaux tests : 42, tous ok** (16 + 7 + 8 + 11).
+- Aucun test existant n'a été modifié, supprimé ni réécrit. Seul fichier d'aide touché : `supabase/tests/b5/bootstrap.mjs`, de façon additive (option `withBtreeGist`, défaut inchangé).
+
+Un premier passage complet avait révélé 165 échecs nouveaux : l'appel d'affichage `get_restaurant_public_promotions` levait une exception dans les doubles `supabase.rpc` de tests DOM existants et vidait le menu. Corrigé à la source (`getPublicPromotions` n'échoue jamais : repli sur `[]`, le prix du catalogue reste affiché et le serveur refuse tout prix affiché faux) — pas en modifiant les tests. La suite complète a été rejouée intégralement après correction (résultats ci-dessus).
 
 ## 8. Contrôle
 
-`npx tsc --noEmit` : propre. `npx next build` : voir section 7.
+- `npx tsc --noEmit` : propre. `npx next build` : réussi (`/dashboard/promotions` générée).
+- Aucune connexion distante, aucun SQL hébergé, aucun secret.
