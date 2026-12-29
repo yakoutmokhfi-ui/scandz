@@ -63,6 +63,52 @@ begin
 end $promo_a_preflight$;
 
 -- ---------------------------------------------------------------------------
+-- Ré-application : JAMAIS d'écrasement silencieux (audit R1, P2).
+-- Si des objets PROMO-A existent déjà, chacun doit être EXACTEMENT celui livré
+-- (empreinte du corps + droits d'exécution anon/authenticated/public) ; sinon la
+-- migration s'arrête AVANT toute écriture : une restriction ajoutée depuis (corps durci,
+-- REVOKE, politique RLS resserrée) ne peut pas être effacée par un `create or replace`.
+-- ---------------------------------------------------------------------------
+do $promo_a_reapply$
+declare
+  v_fn  record;
+  v_bad text := '';
+  v_oid oid;
+begin
+  for v_fn in
+    select * from (values
+      ('public.product_promotion_guard()',                                                                  'cba1acedc6ab65f431163066d58dc0d9',    true,  true,  true),
+      ('public.resolve_product_price(uuid,uuid,text,timestamptz)',                                          'adf68d24ffb02632602d5a2bc024d0ab',  false, false, false),
+      ('public.get_restaurant_public_promotions(text)',                                                     'a7410601b71f417cecf661b730cbf9bb',   true,  true,  false),
+      ('public.promo_a_assert_merchant(uuid)',                                                              '16e64747fd5846cf5a96198ed6dd2c7a',   false, false, false),
+      ('public.create_product_promotion(uuid,uuid,integer,timestamptz,timestamptz,text[])',                 '6ec9948fe466148c8ab9b87c7e0ed589',   false, true,  false),
+      ('public.set_product_promotion_active(uuid,uuid,boolean)',                                            '92457b54910ec6d3e4ed3c167cb3d75d',   false, true,  false),
+      ('public.end_product_promotion_now(uuid,uuid)',                                                       'b517e0d3270620f3a4956705b2b79c74',      false, true,  false),
+      ('public.delete_product_promotion(uuid,uuid)',                                                        '89c529c798f71d4ef3b3884542039732',   false, true,  false),
+      ('public.list_merchant_product_promotions(uuid)',                                                     'e3841017cbc16376e5b2f04e5e66a176',     false, true,  false)
+    ) as t(sig, pin, anon_exec, auth_exec, public_exec)
+  loop
+    v_oid := to_regprocedure(v_fn.sig);
+    if v_oid is null then continue; end if;   -- première application de cet objet
+    if md5(replace(pg_get_functiondef(v_oid), chr(13)||chr(10), chr(10))) is distinct from v_fn.pin
+       or has_function_privilege('anon', v_oid, 'execute') is distinct from v_fn.anon_exec
+       or has_function_privilege('authenticated', v_oid, 'execute') is distinct from v_fn.auth_exec
+       or exists (select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                  where p.oid = v_oid and a.grantee = 0 and a.privilege_type = 'EXECUTE') is distinct from v_fn.public_exec then
+      v_bad := v_bad || ' ' || v_fn.sig;
+    end if;
+  end loop;
+  if exists (select 1 from pg_policies where schemaname='public' and tablename='product_promotion'
+               and policyname='product_promotion_select_member'
+               and md5(coalesce(qual,'') || '|' || cmd || '|' || roles::text) is distinct from '1aa134ac4722ec4698b8fc83925f17c0') then
+    v_bad := v_bad || ' policy:product_promotion_select_member';
+  end if;
+  if v_bad <> '' then
+    raise exception 'SCANYM_SCHEMA_DRIFT: PROMO-A objects already present and modified (%); refusing to overwrite', v_bad;
+  end if;
+end $promo_a_reapply$;
+
+-- ---------------------------------------------------------------------------
 -- R1 / R2 -- table product_promotion
 -- ---------------------------------------------------------------------------
 create table if not exists public.product_promotion (
@@ -391,6 +437,9 @@ declare
   v_new text;
 begin
   if position('PROMO_A_PRICE_CHANGED' in v_def) > 0 then
+    if position('expected_unit_price' in v_def) = 0 then
+      raise exception 'SCANYM_SCHEMA_DRIFT: create_order carries an older PROMO-A patch; reconcile before re-applying';
+    end if;
     return;  -- idempotent : déjà patché
   end if;
 
@@ -430,10 +479,16 @@ $promo_a_old1$;
     -- promotion « vu » (expected_promotion_id), jamais un prix.
     select * into v_price
     from public.resolve_product_price(v_restaurant.id, v_menu_item.id, p_service_mode, v_promo_at);
-    if v_price.promotion_id is distinct from nullif(v_item->>'expected_promotion_id','')::uuid then
+    -- v1.1 : l'identifiant de promotion ne suffit pas (le prix catalogue peut changer sous la
+    -- MÊME promotion : 15 € affichés -> 30 € facturés). Le client renvoie aussi le prix unitaire
+    -- AFFICHÉ, utilisé UNIQUEMENT pour COMPARER ; il n'est jamais facturé ni stocké.
+    if v_price.promotion_id is distinct from nullif(v_item->>'expected_promotion_id','')::uuid
+       or (v_price.promotion_id is not null
+           and nullif(v_item->>'expected_unit_price','')::numeric is distinct from v_price.unit_price) then
       v_promo_changes := v_promo_changes || jsonb_build_array(jsonb_build_object(
         'menu_item_id', v_menu_item.id,
         'expected_promotion_id', nullif(v_item->>'expected_promotion_id','')::uuid,
+        'expected_unit_price', nullif(v_item->>'expected_unit_price','')::numeric,
         'promotion_id', v_price.promotion_id,
         'percentage', v_price.percentage,
         'reference_price', v_price.reference_price,

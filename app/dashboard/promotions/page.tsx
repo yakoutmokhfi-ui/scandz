@@ -74,7 +74,9 @@ export default function PromotionsPage() {
 
   const load = useCallback(
     async (id: string) => {
-      if (!id) return;
+      // Jamais d'adoption d'un contexte périmé : `beginRequest` ADOPTE l'identifiant reçu, donc une
+      // reprise tardive (A) après bascule (B) réafficherait A. On refuse avant.
+      if (!id || id !== guard.currentRestaurantId()) return;
       const token = guard.beginRequest(id);
       setError(null);
       try {
@@ -86,13 +88,14 @@ export default function PromotionsPage() {
         ]);
         if (!token.isCurrent()) return;
         setPromotions(list);
-        setProducts(catalogue.flatMap((c) => c.products));
+        const flat = catalogue.flatMap((c) => [...c.products, ...(c.subcategories ?? []).flatMap((sc) => sc.products)]);
+        setProducts(flat);
         setModes(saleModes.map((m) => ({ code: m.code, label: m.label })));
         setOpeningHours(settings.opening_hours);
         setCurrency(settings.currency || "EUR");
         // Arrivée depuis la fiche produit du catalogue : formulaire pré-rempli.
         const wanted = preselected.current;
-        if (wanted && catalogue.some((c) => c.products.some((p) => p.product_id === wanted))) {
+        if (wanted && flat.some((p) => p.product_id === wanted)) {
           openForm(wanted, settings.opening_hours);
           preselected.current = null;
         }
@@ -148,12 +151,16 @@ export default function PromotionsPage() {
 
   async function act(fn: () => Promise<void>) {
     if (busy) return;
+    const rid = restaurantId;
+    const stale = () => rid !== guard.currentRestaurantId();
     setBusy(true);
     setError(null);
     try {
       await fn();
-      await load(restaurantId);
+      if (stale()) return; // bascule d'établissement pendant l'appel : aucun effet sur l'interface de B
+      await load(rid);
     } catch (e) {
+      if (stale()) return;
       setError(t(promotionErrorKey(e instanceof PromotionError ? e.code : "UNKNOWN")));
     } finally {
       setBusy(false);
@@ -168,13 +175,15 @@ export default function PromotionsPage() {
       setError(t(invalid === "percentage" ? "promoErrPercentage" : invalid === "period" ? "promoErrPeriod" : "promoErrMode"));
       return;
     }
+    const rid = restaurantId;
     const startsAt = fromDatetimeLocal(draft.start)!;
     const endsAt = fromDatetimeLocal(draft.end)!;
     await act(async () => {
       const res = await createProductPromotion({
-        restaurantId, productId: draft.productId, percentage: Number(draft.percentage),
+        restaurantId: rid, productId: draft.productId, percentage: Number(draft.percentage),
         startsAt, endsAt, modeCodes: draft.modes,
       });
+      if (rid !== guard.currentRestaurantId()) return;
       if (res.warning_over_50) setWarning(t("promoWarnOver50"));
       setDraft(null);
     });

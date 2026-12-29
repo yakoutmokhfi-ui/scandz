@@ -18,6 +18,50 @@ begin
   end if;
 end $promo_a_rb_pre$;
 
+-- Dépendances tierces : le rollback ne doit JAMAIS supprimer ni casser un objet qui n'est pas
+-- PROMO-A (statistique étendue, index, vue, politique, déclencheur, fonction lisant les colonnes).
+-- Fail-closed AVANT toute écriture : on refuse et on liste les objets à traiter par le CIO.
+do $promo_a_rb_deps$
+declare v_deps text;
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema='public' and table_name='order_items' and column_name='promotion_id') then
+    select string_agg(distinct d, ', ') into v_deps from (
+      -- objets suivis par le catalogue (statistiques, index, vues/règles, politiques, déclencheurs...)
+      select pg_describe_object(dep.classid, dep.objid, dep.objsubid) as d
+        from pg_depend dep
+        join pg_attribute a on a.attrelid = dep.refobjid and a.attnum = dep.refobjsubid
+       where dep.refobjid = 'public.order_items'::regclass
+         and a.attname in ('promotion_id','reference_price','promotion_percentage')
+         and dep.deptype in ('n','a')
+         and not (dep.classid = 'pg_constraint'::regclass
+                  and dep.objid in (select oid from pg_constraint
+                                    where conrelid = 'public.order_items'::regclass
+                                      and conname in ('order_items_promotion_fk','order_items_promotion_snapshot_chk')))
+      union
+      select 'statistics ' || se.stxname
+        from pg_statistic_ext se
+        join pg_attribute a on a.attrelid = se.stxrelid and a.attnum = any (se.stxkeys)
+       where se.stxrelid = 'public.order_items'::regclass
+         and a.attname in ('promotion_id','reference_price','promotion_percentage')
+      union
+      -- corps de fonctions (non suivis par pg_depend) hors fonctions PROMO-A et create_order
+      select 'function ' || p.oid::regprocedure::text
+        from pg_proc p
+       where p.pronamespace = 'public'::regnamespace
+         and p.prokind = 'f'
+         and p.prosrc ~ '\m(promotion_id|reference_price|promotion_percentage)\M'
+         and p.proname not in ('create_order','resolve_product_price','get_restaurant_public_promotions',
+                               'promo_a_assert_merchant','create_product_promotion','set_product_promotion_active',
+                               'end_product_promotion_now','delete_product_promotion','list_merchant_product_promotions',
+                               'product_promotion_guard')
+    ) x;
+    if v_deps is not null then
+      raise exception 'PROMO_A_ROLLBACK_REFUSED: non-PROMO-A objects depend on the PROMO-A columns (%)', v_deps;
+    end if;
+  end if;
+end $promo_a_rb_deps$;
+
 do $promo_a_rb_patch$
 declare
   v_def text := replace(pg_get_functiondef('public.create_order(text,text,jsonb,integer,jsonb,text,text,boolean)'::regprocedure), chr(13)||chr(10), chr(10));
@@ -54,10 +98,16 @@ $promo_a_rb_new2$;
     -- promotion « vu » (expected_promotion_id), jamais un prix.
     select * into v_price
     from public.resolve_product_price(v_restaurant.id, v_menu_item.id, p_service_mode, v_promo_at);
-    if v_price.promotion_id is distinct from nullif(v_item->>'expected_promotion_id','')::uuid then
+    -- v1.1 : l'identifiant de promotion ne suffit pas (le prix catalogue peut changer sous la
+    -- MÊME promotion : 15 € affichés -> 30 € facturés). Le client renvoie aussi le prix unitaire
+    -- AFFICHÉ, utilisé UNIQUEMENT pour COMPARER ; il n'est jamais facturé ni stocké.
+    if v_price.promotion_id is distinct from nullif(v_item->>'expected_promotion_id','')::uuid
+       or (v_price.promotion_id is not null
+           and nullif(v_item->>'expected_unit_price','')::numeric is distinct from v_price.unit_price) then
       v_promo_changes := v_promo_changes || jsonb_build_array(jsonb_build_object(
         'menu_item_id', v_menu_item.id,
         'expected_promotion_id', nullif(v_item->>'expected_promotion_id','')::uuid,
+        'expected_unit_price', nullif(v_item->>'expected_unit_price','')::numeric,
         'promotion_id', v_price.promotion_id,
         'percentage', v_price.percentage,
         'reference_price', v_price.reference_price,

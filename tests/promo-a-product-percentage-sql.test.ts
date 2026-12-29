@@ -141,7 +141,7 @@ test("R6/R4 order: tampered client price ignored, snapshot persisted, line_total
   const p = await product("19.99"); const q = await product("5.00");
   const pr = await promo(p, 50);
   const row = await order([
-    { menu_item_id: p, quantity: 3, expected_promotion_id: pr.id, unit_price: 0.01, price: 0.01, line_total: 0.03 },
+    { menu_item_id: p, quantity: 3, expected_promotion_id: pr.id, expected_unit_price: 10, unit_price: 0.01, price: 0.01, line_total: 0.03 },
     { menu_item_id: q, quantity: 2 }]);
   assert.equal(row.subtotal, "40.00"); // 3 x 10.00 + 2 x 5.00
   const lines = (await db.query<any>("select menu_item_id, unit_price::text up, line_total::text lt, reference_price::text rp, promotion_id, promotion_percentage from order_items where order_id=$1", [row.order_id])).rows;
@@ -160,7 +160,7 @@ test("R7 price changed between cart and validation: PROMO_A_PRICE_CHANGED, whole
   const p = await product("10.00"); const q = await product("4.00");
   const pr = await promo(p, 20);
   // Cart saw the promotion and the order passes while it is live.
-  await order([{ menu_item_id: p, quantity: 1, expected_promotion_id: pr.id }]);
+  await order([{ menu_item_id: p, quantity: 1, expected_promotion_id: pr.id, expected_unit_price: 8 }]);
   const before = await counts();
   // Client without knowledge of the promotion (absent key) while one is live -> refused, no silent change.
   await assert.rejects(order([{ menu_item_id: q, quantity: 1 }, { menu_item_id: p, quantity: 1 }]), (e: any) => {
@@ -172,12 +172,30 @@ test("R7 price changed between cart and validation: PROMO_A_PRICE_CHANGED, whole
   assert.equal(await counts(), before, "no order, no item, no order number consumed");
   // The promotion expires between cart and validation.
   await asUser("select end_product_promotion_now($1,$2)", [A, pr.id]);
-  await assert.rejects(order([{ menu_item_id: p, quantity: 1, expected_promotion_id: pr.id }]), (e: any) => {
+  await assert.rejects(order([{ menu_item_id: p, quantity: 1, expected_promotion_id: pr.id, expected_unit_price: 8 }]), (e: any) => {
     const lines = JSON.parse(e.detail); assert.equal(lines[0].promotion_id, null); assert.equal(lines[0].unit_price, 10); return true;
   });
   assert.equal(await counts(), before);
   // Re-confirmed cart (no promotion any more) passes at the full price.
   assert.equal((await order([{ menu_item_id: p, quantity: 1 }])).subtotal, "10.00");
+});
+
+test("AUDIT P1 : même promotion, prix catalogue modifié (15 -> 30) => PROMO_A_PRICE_CHANGED, aucune commande", async () => {
+  const p = await product("30.00"); const pr = await promo(p, 50);
+  // Le client affiche 15,00 ; le prix de référence passe à 60 (promotion inchangée -> 30,00).
+  await db.query("update menu_items set price=60 where id=$1", [p]);
+  const before = await counts();
+  await assert.rejects(order([{ menu_item_id: p, quantity: 1, expected_promotion_id: pr.id, expected_unit_price: 15 }]), (e: any) => {
+    assert.match(e.message, /PROMO_A_PRICE_CHANGED/);
+    const lines = JSON.parse(e.detail);
+    assert.equal(lines[0].promotion_id, pr.id); assert.equal(lines[0].unit_price, 30); assert.equal(lines[0].expected_unit_price, 15);
+    return true;
+  });
+  assert.equal(await counts(), before, "aucune commande ni numéro consommé");
+  // Reconfirmé à 30,00 : accepté, et c'est bien le prix serveur qui est facturé.
+  assert.equal((await order([{ menu_item_id: p, quantity: 1, expected_promotion_id: pr.id, expected_unit_price: 30 }])).subtotal, "30.00");
+  // Prix attendu absent alors qu'une promotion est annoncée : refusé (fail-closed).
+  await assert.rejects(order([{ menu_item_id: p, quantity: 1, expected_promotion_id: pr.id }]), /PROMO_A_PRICE_CHANGED/);
 });
 
 test("R8 delivery threshold discount computed on the subtotal AFTER product promotions", async () => {
@@ -189,7 +207,7 @@ test("R8 delivery threshold discount computed on the subtotal AFTER product prom
   assert.deepEqual([base.subtotal, base.delivery_fee], ["105.00", "3.45"]);
   // After a 20 % promotion: 2 x 42.00 = 84 < 100 -> delivery discount NOT applied.
   const pr = await promo(p, 20);
-  const promoted = await order([{ menu_item_id: p, quantity: 2, expected_promotion_id: pr.id }], { mode: "delivery" });
+  const promoted = await order([{ menu_item_id: p, quantity: 2, expected_promotion_id: pr.id, expected_unit_price: 42 }], { mode: "delivery" });
   assert.deepEqual([promoted.subtotal, promoted.delivery_fee, promoted.total], ["84.00", "6.90", "90.90"]);
   assert.equal(await md5Of(db, resSig), resolverBefore, "delivery resolver untouched");
   // Promotion not covering delivery leaves the delivery cart at 105.
@@ -201,7 +219,7 @@ test("R8 delivery threshold discount computed on the subtotal AFTER product prom
 
 test("R9 deletion refused once referenced; deactivation accepted; validated order keeps its prices", async () => {
   const p = await product("10.00"); const pr = await promo(p, 30);
-  const row = await order([{ menu_item_id: p, quantity: 2, expected_promotion_id: pr.id }]);
+  const row = await order([{ menu_item_id: p, quantity: 2, expected_promotion_id: pr.id, expected_unit_price: 7 }]);
   await assert.rejects(asUser("select delete_product_promotion($1,$2)", [A, pr.id]), /PROMO_A_REFERENCED_BY_ORDER/);
   await assert.rejects(db.query("delete from product_promotion where id=$1", [pr.id]), /order_items_promotion_fk|violates foreign key/);
   await asUser("select set_product_promotion_active($1,$2,false)", [A, pr.id]);
@@ -298,4 +316,50 @@ test("rollback: restores create_order byte-for-byte, drops PROMO-A objects, refu
     await d2.exec(readSql(MIGRATION)); // and re-applicable
     assert.equal((await d2.query<Record<string, any>>("select to_regclass('public.product_promotion') is not null ok")).rows[0].ok, true);
   } finally { await d2.close(); }
+});
+
+test("AUDIT P2 réapplication : une restriction ajoutée après coup n'est JAMAIS effacée (SCANYM_SCHEMA_DRIFT)", async () => {
+  const d2 = await makeBaseline({ withBtreeGist: true });
+  try {
+    await d2.exec(readSql(b5)); await d2.exec(readSql(MIGRATION));
+    await d2.exec(readSql(MIGRATION)); // inchangée : ré-application acceptée
+    // (1) corps durci par un opérateur
+    const sig = "public.create_product_promotion(uuid,uuid,integer,timestamptz,timestamptz,text[])";
+    const def = (await d2.query<Record<string, any>>("select pg_get_functiondef($1::regprocedure) d", [sig])).rows[0].d as string;
+    const hardened = def.replace(/begin\n/, "begin\n  if true then null; end if; -- restriction ajoutée après coup\n");
+    assert.notEqual(hardened, def);
+    await d2.exec(hardened);
+    const md5Hard = await md5Of(d2, sig);
+    await assert.rejects(d2.exec(readSql(MIGRATION)), /SCANYM_SCHEMA_DRIFT/);
+    assert.equal(await md5Of(d2, sig), md5Hard, "le corps durci est conservé");
+    // (2) droit retiré (REVOKE) sur la RPC publique
+    const d3 = await makeBaseline({ withBtreeGist: true });
+    try {
+      await d3.exec(readSql(b5)); await d3.exec(readSql(MIGRATION));
+      await d3.exec("revoke execute on function public.get_restaurant_public_promotions(text) from anon");
+      await assert.rejects(d3.exec(readSql(MIGRATION)), /SCANYM_SCHEMA_DRIFT/);
+      assert.equal((await d3.query<Record<string, any>>("select has_function_privilege('anon','public.get_restaurant_public_promotions(text)','execute') x")).rows[0].x, false, "le REVOKE est conservé");
+    } finally { await d3.close(); }
+  } finally { await d2.close(); }
+});
+
+test("AUDIT P2 rollback : statistique tierce ou fonction dépendante => refus, objets intacts", async () => {
+  // (a) statistique étendue tierce sur order_items référençant une colonne PROMO-A
+  const d2 = await makeBaseline({ withBtreeGist: true });
+  try {
+    await d2.exec(readSql(b5)); await d2.exec(readSql(MIGRATION));
+    await d2.exec("create statistics public.third_party_stat (dependencies) on promotion_id, reference_price from public.order_items");
+    await assert.rejects(d2.exec(readSql(ROLLBACK)), /PROMO_A_ROLLBACK_REFUSED/);
+    assert.equal((await d2.query<Record<string, any>>("select count(*)::int n from pg_statistic_ext where stxname='third_party_stat'")).rows[0].n, 1, "statistique tierce intacte");
+    assert.ok((await d2.query<Record<string, any>>("select to_regclass('public.product_promotion') t")).rows[0].t, "rien n'a été supprimé");
+  } finally { await d2.close(); }
+  // (b) fonction existante (non PROMO-A) qui lit une colonne PROMO-A
+  const d3 = await makeBaseline({ withBtreeGist: true });
+  try {
+    await d3.exec(readSql(b5)); await d3.exec(readSql(MIGRATION));
+    await d3.exec("create function public.third_party_report() returns bigint language sql as $$ select count(*) from public.order_items where promotion_id is not null $$");
+    await assert.rejects(d3.exec(readSql(ROLLBACK)), /PROMO_A_ROLLBACK_REFUSED/);
+    assert.equal((await d3.query<Record<string, any>>("select count(*)::int n from pg_proc where proname='third_party_report'")).rows[0].n, 1);
+    assert.ok((await d3.query<Record<string, any>>("select to_regclass('public.product_promotion') t")).rows[0].t);
+  } finally { await d3.close(); }
 });

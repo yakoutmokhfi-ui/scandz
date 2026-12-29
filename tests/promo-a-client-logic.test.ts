@@ -40,7 +40,7 @@ test("savings and subtotal are exact in cents (no float drift)", () => {
   assert.equal(cartSavings(lines, [p], "pickup"), 29.97);
 });
 
-test("create_order payload: only an expected promotion id is added, never a price; historical payload unchanged", () => {
+test("create_order payload: only expected promotion id + displayed unit price (compare-only) are added; historical payload unchanged", () => {
   const lines = [{ item: item("p1", 52.5), quantity: 2 }, { item: item("p2", 5), quantity: 1 }] as any;
   const base = buildCreateOrderPayload({ slug: "s", context: ctx("pickup"), lines, lang: "fr" });
   const withPromo = buildCreateOrderPayload({ slug: "s", context: ctx("pickup"), lines, lang: "fr", promotions: [promo()] });
@@ -48,9 +48,10 @@ test("create_order payload: only an expected promotion id is added, never a pric
     { menu_item_id: "p1", quantity: 2, option_item_id: null },
     { menu_item_id: "p2", quantity: 1, option_item_id: null }]);
   assert.deepEqual(withPromo.p_items, [
-    { menu_item_id: "p1", quantity: 2, option_item_id: null, expected_promotion_id: "pr-1" },
+    { menu_item_id: "p1", quantity: 2, option_item_id: null, expected_promotion_id: "pr-1", expected_unit_price: 42 },
     { menu_item_id: "p2", quantity: 1, option_item_id: null }]);
-  assert.doesNotMatch(JSON.stringify(withPromo), /unit_price|"price"|line_total|reference_price|percentage/);
+  // Le prix AFFICHÉ n'est transmis que pour COMPARAISON (expected_unit_price) ; aucun champ facturable.
+  assert.doesNotMatch(JSON.stringify(withPromo).replace(/expected_unit_price/g, ""), /unit_price|"price"|line_total|reference_price|percentage/);
   const other = buildCreateOrderPayload({ slug: "s", context: ctx("delivery"), lines, lang: "fr", promotions: [promo()] });
   assert.equal("expected_promotion_id" in other.p_items[0], false, "promotion of another mode is not announced");
 });

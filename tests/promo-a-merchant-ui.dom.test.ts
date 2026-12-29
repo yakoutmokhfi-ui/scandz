@@ -42,20 +42,24 @@ export async function getUser() { return { id: "u1" }; }`,
 export async function getEstablishmentSummary() { return { name: "Au lait cru" }; }`,
   "@/lib/sale-modes-public": `export async function getPublicSaleModes() { return [{ code: "pickup", label: "Retrait" }, { code: "delivery", label: "Livraison" }]; }`,
   "@/lib/services/dashboard": `
-export async function getMerchantRestaurants() { return [{ restaurant_id: "r1", role: globalThis.__role, restaurants: { id: "r1", name: "Au lait cru", slug: "alc" } }]; }
+export async function getMerchantRestaurants() {
+  const ids = globalThis.__restaurantIds ?? ["r1"];
+  return ids.map((id) => ({ restaurant_id: id, role: globalThis.__role, restaurants: { id, name: "Etab " + id, slug: id } }));
+}
 export async function getMerchantCatalogue() { return [{ category_id: "c1", products: [
-  { product_id: "p1", name: "Camembert", price: 8 }, { product_id: "p2", name: "Comté", price: 12 }] }]; }
+  { product_id: "p1", name: "Camembert", price: 8 }, { product_id: "p2", name: "Comté", price: 12 }],
+  subcategories: [{ subcategory_id: "s1", products: [{ product_id: "p3", name: "Chèvre frais", price: 5 }] }] }]; }
 export async function getRestaurantSettings() { return { opening_hours: globalThis.__hours ?? "Lun-Sam 9:00-19:00", currency: "EUR" }; }`,
   "@/lib/services/promotions": `
 export class PromotionError extends Error { constructor(m) { super(m); this.code = m.startsWith("PROMO_A_") ? m : "UNKNOWN"; } }
 const calls = () => globalThis.__calls;
-export async function listMerchantPromotions() { return globalThis.__promos; }
+export async function listMerchantPromotions(id) { return (globalThis.__promosBy && globalThis.__promosBy[id]) || globalThis.__promos; }
 export async function createProductPromotion(p) {
   calls().push(["create", p]);
   if (globalThis.__createError) throw new PromotionError(globalThis.__createError);
   return { id: "new", warning_over_50: p.percentage > 50 };
 }
-export async function endProductPromotionNow(r, id) { calls().push(["end", r, id]); }
+export async function endProductPromotionNow(r, id) { calls().push(["end", r, id]); if (globalThis.__endGate) await globalThis.__endGate; }
 export async function setProductPromotionActive(r, id, a) { calls().push(["active", r, id, a]); }
 export async function deleteProductPromotion(r, id) { calls().push(["delete", r, id]); if (globalThis.__deleteError) throw new PromotionError(globalThis.__deleteError); }`,
 };
@@ -90,8 +94,9 @@ const promo = (id: string, status: string, extra: Record<string, unknown> = {}) 
   id, product_id: "p1", product_name: "Camembert", reference_price: 8, percentage: 20, starts_at: soon(-1), ends_at: soon(2),
   mode_codes: ["pickup"], is_active: status !== "inactive", status, warning_over_50: false, ...extra });
 
-async function mount(opts: { role?: string; promos?: unknown[]; url?: string } = {}) {
-  g.__role = opts.role ?? "owner"; g.__promos = opts.promos ?? []; g.__calls.length = 0; g.__createError = null; g.__deleteError = null;
+async function mount(opts: { role?: string; promos?: unknown[]; url?: string; restaurants?: string[]; promosBy?: Record<string, unknown[]> } = {}) {
+  g.__restaurantIds = opts.restaurants; g.__promosBy = opts.promosBy;
+  g.__role = opts.role ?? "owner"; g.__promos = opts.promos ?? []; g.__calls.length = 0; g.__createError = null; g.__deleteError = null; g.__endGate = undefined;
   window.history.pushState({}, "", opts.url ?? "/dashboard/promotions?r=r1");
   const container = window.document.createElement("div");
   window.document.body.appendChild(container);
@@ -196,6 +201,31 @@ test("server overlap refusal (PROMO_A_OVERLAP) is shown in French, form stays op
   await submit(container);
   assert.match(container.querySelector("[data-promo-error]")?.textContent ?? "", /déjà une promotion active sur cette période/);
   assert.ok(container.querySelector("[data-promo-form]"));
+  root.unmount();
+});
+
+test("AUDIT P2 : les produits des sous-catégories sont proposés dans le sélecteur", async () => {
+  const { container, root } = await mount({ url: "/dashboard/promotions?r=r1&product=p3" });
+  const select = container.querySelector('select[name="product"]') as HTMLSelectElement;
+  assert.deepEqual([...select.options].map((o) => o.value), ["p1", "p2", "p3"]);
+  assert.equal(select.value, "p3", "produit d'une sous-catégorie pré-sélectionné depuis la fiche");
+  root.unmount();
+});
+
+test("AUDIT P2 : réponse tardive de A après bascule vers B -> B reste affiché, A n'est jamais réaffiché", async () => {
+  let release!: () => void;
+  const { container, root } = await mount({
+    restaurants: ["r1", "r2"],
+    promosBy: { r1: [promo("a", "active", { product_name: "Produit A" })], r2: [promo("b", "active", { product_name: "Produit B" })] },
+  });
+  assert.ok(container.querySelector('[data-promotion-row="a"]'), (container.textContent ?? "").slice(0, 300));
+  g.__endGate = new Promise<void>((r) => { release = r; });
+  await click(container.querySelector('[data-promotion-row="a"] [data-action="end-now"]')); // en vol (A)
+  await setValue(container.querySelector("select:not([name])"), "r2");                          // bascule vers B
+  assert.ok(container.querySelector('[data-promotion-row="b"]'), "B affiché");
+  release(); await settle(); await settle();
+  assert.ok(container.querySelector('[data-promotion-row="b"]'), "B toujours affiché");
+  assert.equal(container.querySelector('[data-promotion-row="a"]'), null, "les promotions de A ne reviennent jamais");
   root.unmount();
 });
 

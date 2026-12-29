@@ -80,7 +80,7 @@ npm test
 
 ## 5. Règles jugées discutables (signalées, NON changées)
 
-1. **R4 ↔ R7.** Détecter « le prix a changé depuis le panier » suppose que le serveur sache ce que le client a vu, alors que R4 interdit au client d'envoyer un prix. Implémentation : le client n'envoie que `expected_promotion_id` (identifiant, jamais un montant) ; le serveur compare à la promotion qu'il résout. Une clé absente vaut « aucune promotion vue » : un client **non mis à jour** commandant un produit en promotion est refusé (`PROMO_A_PRICE_CHANGED`) plutôt que facturé silencieusement. À valider.
+1. **R4 ↔ R7.** Détecter « le prix a changé depuis le panier » suppose que le serveur sache ce que le client a vu, alors que R4 interdit au client d'envoyer un prix. Implémentation (v1.1, après audit R1) : le client envoie `expected_promotion_id` et, pour une ligne en promotion uniquement, `expected_unit_price` (prix AFFICHÉ). Cette valeur sert **uniquement à comparer** : elle n'est jamais facturée ni stockée (le tarif reste celui du serveur, R4). Le serveur refuse si la promotion résolue diffère OU si le prix unitaire résolu diffère de celui affiché (prix catalogue modifié sous la même promotion), et un prix attendu absent sur une ligne promue est refusé (fail-closed). Une clé absente vaut « aucune promotion vue » : un client **non mis à jour** commandant un produit en promotion est refusé (`PROMO_A_PRICE_CHANGED`) plutôt que facturé silencieusement. À valider.
 2. **`0,01 € × 90 % = 0,00 €`.** La règle littérale produit une ligne gratuite ; non bloquée. Un plancher à 0,01 € serait à décider par le CIO.
 3. **Sous-total arrondi par ligne.** `line_total = round(unit_price × quantité, 2)` et sous-total = Σ lignes (R6). Identique à l'existant pour des prix à 2 décimales ; pour un prix catalogue à 3 décimales (`menu_items.price` est un `numeric` sans contrainte), l'ancien code arrondissait la somme, pas chaque ligne (écart ≤ 1 centime).
 4. **Prix de référence figé à 2 décimales** (`order_items.reference_price numeric(12,2)`).
@@ -119,6 +119,18 @@ Suite complète `npm test`, mêmes variables d'environnement factices, comparée
 - Aucun test existant n'a été modifié, supprimé ni réécrit. Seul fichier d'aide touché : `supabase/tests/b5/bootstrap.mjs`, de façon additive (option `withBtreeGist`, défaut inchangé).
 
 Un premier passage complet avait révélé 165 échecs nouveaux : l'appel d'affichage `get_restaurant_public_promotions` levait une exception dans les doubles `supabase.rpc` de tests DOM existants et vidait le menu. Corrigé à la source (`getPublicPromotions` n'échoue jamais : repli sur `[]`, le prix du catalogue reste affiché et le serveur refuse tout prix affiché faux) — pas en modifiant les tests. La suite complète a été rejouée intégralement après correction (résultats ci-dessus).
+
+## 7 bis. Réponse à l'audit Turing R1 (FAIL sur `467831a6`)
+
+| Constat | Correction | Preuve (RED sur ancien code → GREEN) |
+|---|---|---|
+| P1 prix 15 € → 30 € sans reconfirmation | `expected_unit_price` comparé côté serveur (migration, rollback resynchronisé, `order-payload.ts`) | `AUDIT P1 : même promotion, prix catalogue modifié…` (SQL) ; payload (logic) |
+| P2 réponse tardive de A après bascule vers B | `load` refuse un établissement non courant ; `act`/`submit` s'arrêtent si l'établissement a changé (cause : `beginRequest` adopte l'id demandé) | `AUDIT P2 : réponse tardive de A…` (DOM) |
+| P2 sous-catégories absentes du sélecteur | produits des sous-catégories aplatis dans le sélecteur et la présélection | `AUDIT P2 : les produits des sous-catégories…` (DOM) |
+| P2 ré-application SQL efface une restriction | préflight fail-closed : si un objet PROMO-A existe, empreinte du corps + droits `anon`/`authenticated`/public + politique doivent correspondre, sinon `SCANYM_SCHEMA_DRIFT` avant toute écriture ; `create_order` d'un ancien patch refusé | `AUDIT P2 réapplication…` (SQL) |
+| P2 rollback supprime une statistique tierce / casse une fonction | préflight fail-closed `PROMO_A_ROLLBACK_REFUSED` : tout objet non PROMO-A dépendant des 3 colonnes (pg_depend, statistiques étendues, corps de fonctions) | `AUDIT P2 rollback…` (SQL) |
+
+Les trois tests SQL AUDIT échouent 3/3 sur les anciens scripts (`/tmp/promo-logs/red-audit-sql.tap`) ; les deux tests DOM échouaient (RED) avant la correction de la page. Suite complète rejouée sur le nouveau SHA (comparaison par identité vs main `bd385722`) : 7 106 tests, 6 994 ok, 39 en échec ; mêmes 39 persistants, 0 nouvel échec, 0 disparu, 47 nouveaux tests tous ok (`/tmp/promo-logs/full-branch-r2.tap`). Totaux ciblés après correction : 19 SQL + 7 logique + 8 UI client + 13 UI commerçant = 47/47. Les empreintes (md5) de `create_order` pré-PROMO-A restent restaurées à l'identique par le rollback.
 
 ## 8. Contrôle
 

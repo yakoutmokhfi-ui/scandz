@@ -15,6 +15,9 @@ export interface CreateOrderPayload {
     option_item_id: string | null;
     /** PROMO-A v1 (R7) -- promotion AFFICHÉE au client ; identifiant, jamais un prix. Absent = aucune. */
     expected_promotion_id?: string;
+    /** PROMO-A v1.1 -- prix unitaire AFFICHÉ (montant du serveur au moment de l'affichage) ; le serveur
+     *  le COMPARE seulement (jamais facturé, jamais stocké) : s'il diffère, PROMO_A_PRICE_CHANGED. */
+    expected_unit_price?: number;
   }[];
   p_table_number: number | null;
   /** Coordonnées client, ou objet vide en mode "table". Reste un
@@ -97,7 +100,9 @@ export function buildCreateOrderPayload(params: {
       menu_item_id: l.item.id,
       quantity: l.quantity,
       option_item_id: l.option ? l.option.id : null,
-      ...(promo ? { expected_promotion_id: promo.promotion_id } : {}),
+      ...(promo
+        ? { expected_promotion_id: promo.promotion_id, expected_unit_price: promo.unit_price }
+        : {}),
     };
   });
 
