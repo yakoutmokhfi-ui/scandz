@@ -1355,6 +1355,16 @@ export default function CataloguePage() {
                 )}
               </div>
             )}
+            {/* PROMO-A v1 -- accès direct à la création d'une promotion pour CE produit
+                (page « Promotions », formulaire pré-rempli : aujourd'hui jusqu'à la
+                fermeture, ou 23:59). Le serveur reste l'unique autorité (rôle, tenant). */}
+            <a
+              href={`/dashboard/promotions?r=${encodeURIComponent(restaurantId)}&product=${encodeURIComponent(p.product_id)}`}
+              data-action="put-on-promotion"
+              className="mb-2 inline-flex min-h-11 items-center rounded-lg border border-stone-300 bg-white px-3 text-sm font-semibold text-stone-900"
+            >
+              {t("promoCreateButton")}
+            </a>
             {/* CATALOGUE MANAGEMENT UX v1 -- tags du produit en cours
                 d'édition. Placé AU-DESSUS du formulaire parce que les
                 tags sont enregistrés immédiatement par leurs propres

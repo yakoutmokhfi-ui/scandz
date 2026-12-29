@@ -3,6 +3,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RestaurantFull } from "@/lib/types";
 import { formatPrice, type CartLine } from "@/lib/whatsapp";
+import PromoPrice from "@/components/PromoPrice";
+import PromoSavingsLine from "@/components/PromoSavingsLine";
+import { cartSavings, displayUnitPrice, promotionFor, type PublicPromotion } from "@/lib/promotions";
 import type { DeliveryStatus } from "@/lib/delivery";
 import type { CustomerInfo } from "@/lib/customer";
 import type { InvoiceRequestInfo, InvoiceRequestErrors } from "@/lib/invoice-request";
@@ -45,6 +48,7 @@ export default function CartPanel({
   lines,
   totalCount,
   totalPrice,
+  promotions,
   tableNumber,
   serviceMode,
   fulfillmentSelectionSeq,
@@ -99,6 +103,8 @@ export default function CartPanel({
   lines: CartEntry[];
   totalCount: number;
   totalPrice: number;
+  /** PROMO-A v1 -- promotions publiques affichées (montants du serveur) ; absent = aucune. */
+  promotions?: readonly PublicPromotion[] | null;
   tableNumber: number | null;
   serviceMode: ServiceMode | null;
   /** FULFILLMENT CHOICE v1.1 : compteur incrémenté UNIQUEMENT par une
@@ -610,7 +616,7 @@ export default function CartPanel({
                         <span className="font-semibold">{quantity} × {tName(item, lang, sourceLanguage)}</span>
                         {option && <span className="block text-xs text-ink-on-bg-muted">{t(optionKind === "flavor" ? "optFlavor" : "optPastry")}: {tName(option, lang, sourceLanguage)}</span>}
                       </span>
-                      <Ltr>{formatPrice(item.price * quantity, currency)}</Ltr>
+                      <Ltr>{formatPrice(displayUnitPrice(item, promotionFor(promotions, item.id, serviceMode)) * quantity, currency)}</Ltr>
                     </li>
                   ))}
                 </ul>
@@ -697,8 +703,17 @@ export default function CartPanel({
                       </p>
                     )}
                     <p className="mt-0.5 text-sm text-accent-dark-on-bg">
-                      <Ltr>{formatPrice(item.price * quantity, currency)}</Ltr>
+                      <Ltr>{formatPrice(displayUnitPrice(item, promotionFor(promotions, item.id, serviceMode)) * quantity, currency)}</Ltr>
                     </p>
+                    {promotionFor(promotions, item.id, serviceMode) && (
+                      <p className="mt-0.5 text-xs text-ink-on-bg-muted" data-promo-line="">
+                        <PromoPrice
+                          price={item.price}
+                          currency={currency}
+                          promo={promotionFor(promotions, item.id, serviceMode)}
+                        />
+                      </p>
+                    )}
                   </div>
                   <div className="shrink-0">
                     <QuantityControl
@@ -988,6 +1003,7 @@ export default function CartPanel({
                 pickup/table/mode gratuit -- une seule ligne "Total"
                 alors, comportement INCHANGÉ) -- jamais de double
                 affichage du frais. */}
+            <PromoSavingsLine amount={cartSavings(lines, promotions, serviceMode)} currency={currency} />
             {deliveryFee > 0 && (
               <div className="mb-1 flex items-center justify-between text-sm text-ink-on-bg-muted">
                 <span>{t("subtotalLabel")}</span>

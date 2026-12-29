@@ -1,3 +1,4 @@
+import { displayUnitPrice, promotionFor, type PublicPromotion } from "@/lib/promotions";
 import type { RestaurantFull, MenuItem } from "@/lib/types";
 import type { CustomerInfo } from "@/lib/customer";
 import { formatAddress, formatCustomerDisplayName } from "@/lib/customer";
@@ -178,7 +179,10 @@ export function buildWhatsAppUrl(
   staffLang: Lang = "fr",
   orderNumber?: number,
   note?: string | null,
-  schedule?: WhatsAppSchedule | null
+  schedule?: WhatsAppSchedule | null,
+  /** PROMO-A v1 -- promotions affichées au client : seul le prix unitaire PAR LIGNE en dépend
+   *  (les totaux viennent toujours de `totals`, réponse serveur). Omis = comportement historique. */
+  promotions?: readonly PublicPromotion[] | null
 ): string {
   const t = (k: string, p?: Record<string, string | number>) =>
     translate(staffLang, k, p);
@@ -198,7 +202,7 @@ export function buildWhatsAppUrl(
           )})`
         : "";
       return `• ${l.quantity}x ${name}${note} — ${formatPrice(
-        l.item.price * l.quantity,
+        displayUnitPrice(l.item, promotionFor(promotions, l.item.id, ctx.mode)) * l.quantity,
         currency
       )}`;
     })

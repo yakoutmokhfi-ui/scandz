@@ -3,12 +3,22 @@ import { formatAddress, formatCustomerDisplayName } from "@/lib/customer";
 import type { Lang } from "@/lib/i18n";
 import { orderNotePayload } from "@/lib/order-note";
 import { isValidSchedulePayload, type SchedulePayload } from "@/lib/checkout-schedule/model";
+import { promotionFor, type PublicPromotion } from "@/lib/promotions";
 
 /** Charge exacte envoyée à la RPC Postgres `create_order`. */
 export interface CreateOrderPayload {
   p_slug: string;
   p_service_mode: OrderContext["mode"];
-  p_items: { menu_item_id: string; quantity: number; option_item_id: string | null }[];
+  p_items: {
+    menu_item_id: string;
+    quantity: number;
+    option_item_id: string | null;
+    /** PROMO-A v1 (R7) -- promotion AFFICHÉE au client ; identifiant, jamais un prix. Absent = aucune. */
+    expected_promotion_id?: string;
+    /** PROMO-A v1.1 -- prix unitaire AFFICHÉ (montant du serveur au moment de l'affichage) ; le serveur
+     *  le COMPARE seulement (jamais facturé, jamais stocké) : s'il diffère, PROMO_A_PRICE_CHANGED. */
+    expected_unit_price?: number;
+  }[];
   p_table_number: number | null;
   /** Coordonnées client, ou objet vide en mode "table". Reste un
    *  simple objet JSON transmis tel quel à la RPC : la validation de
@@ -74,14 +84,27 @@ export function buildCreateOrderPayload(params: {
    * « table ». Le serveur revérifie l'éligibilité du panier.
    */
   vacuumPacking?: boolean;
+  /**
+   * PROMO-A v1 -- promotions publiques AFFICHÉES au client. Sert uniquement à
+   * joindre `expected_promotion_id` (identifiant) aux lignes concernées ; le
+   * serveur recalcule tous les prix et refuse (PROMO_A_PRICE_CHANGED) si la
+   * promotion a changé. Omis = payload historique, octet pour octet.
+   */
+  promotions?: readonly PublicPromotion[] | null;
 }): CreateOrderPayload {
-  const { slug, context, lines, lang, note, cgvAccepted, deliveryCountryCode, schedule, vacuumPacking } = params;
+  const { slug, context, lines, lang, note, cgvAccepted, deliveryCountryCode, schedule, vacuumPacking, promotions } = params;
 
-  const items = lines.map((l) => ({
-    menu_item_id: l.item.id,
-    quantity: l.quantity,
-    option_item_id: l.option ? l.option.id : null,
-  }));
+  const items = lines.map((l) => {
+    const promo = promotionFor(promotions, l.item.id, context.mode);
+    return {
+      menu_item_id: l.item.id,
+      quantity: l.quantity,
+      option_item_id: l.option ? l.option.id : null,
+      ...(promo
+        ? { expected_promotion_id: promo.promotion_id, expected_unit_price: promo.unit_price }
+        : {}),
+    };
+  });
 
   const customer =
     context.mode === "table"

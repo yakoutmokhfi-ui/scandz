@@ -17,6 +17,7 @@ import {
   ItemUnavailableError,
 } from "@/lib/services/order-error";
 import type { SchedulePayload } from "@/lib/checkout-schedule/model";
+import { parsePromoPriceChanged, PromoPriceChangedError, type PublicPromotion } from "@/lib/promotions";
 
 // Réexportés pour compatibilité : components/MenuView.tsx importe ces
 // symboles depuis "@/lib/services/orders". La classification elle-même
@@ -29,6 +30,7 @@ export {
   CGV_ACCEPTANCE_REQUIRED_CODE,
   ScheduleSelectionError,
   ItemUnavailableError,
+  PromoPriceChangedError,
 };
 
 export interface CreatedOrder {
@@ -76,6 +78,8 @@ export async function createOrder(params: {
   schedule?: SchedulePayload | null;
   /** OPTION « MISE SOUS VIDE » -- voir buildCreateOrderPayload. */
   vacuumPacking?: boolean;
+  /** PROMO-A v1 -- promotions affichées (identifiants seulement, jamais un prix). */
+  promotions?: readonly PublicPromotion[] | null;
 }): Promise<CreatedOrder> {
   const payload = buildCreateOrderPayload(params);
 
@@ -105,6 +109,11 @@ export async function createOrder(params: {
     const scheduleCode = scheduleOrderErrorCode(error);
     if (scheduleCode !== null) {
       throw new ScheduleSelectionError(scheduleCode);
+    }
+    // PROMO-A v1 (R7) : prix différent de celui affiché -> aucune commande créée.
+    const promoLines = parsePromoPriceChanged(error);
+    if (promoLines !== null) {
+      throw new PromoPriceChangedError(promoLines);
     }
     // Issue #200 : article devenu indisponible -> erreur typée, message clair.
     if (isItemUnavailableError(error)) {
